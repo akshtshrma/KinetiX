@@ -6,7 +6,9 @@ import com.google.mlkit.vision.pose.PoseLandmark
 import kotlin.math.abs
 import kotlin.math.atan2
 
+private val MAX_HISTORY_SIZE = 5
 class ExerciseAnalyzer(private val exerciseType: ExerciseType) {
+    private val feedbackHistory = ArrayDeque<ExerciseFeedback>()
     data class ExerciseFeedback(
         val isCorrectForm: Boolean,
         val message: String,
@@ -80,7 +82,23 @@ class ExerciseAnalyzer(private val exerciseType: ExerciseType) {
         lastFeedbackTime = currentTime
         lastFeedback = smoothedFeedback
 
-        return smoothedFeedback
+        //return smoothedFeedback
+        // Smooth the feedback with temporal averaging
+        val smoothed = smoothFeedback(feedback)
+
+        // Add to history
+        feedbackHistory.addLast(smoothed)
+        if (feedbackHistory.size > MAX_HISTORY_SIZE) {
+        feedbackHistory.removeFirst()
+        }
+
+        // Majority-vote smoothing
+       val correctCount = feedbackHistory.count { it.isCorrectForm }
+       val averagedCorrect = correctCount >= (MAX_HISTORY_SIZE / 2 + 1)
+       val latestMessage = feedbackHistory.last().message
+
+       return smoothed.copy(isCorrectForm = averagedCorrect, message = latestMessage)
+
     }
 
     private fun analyzePosture(pose: Pose, repCount: Int): ExerciseFeedback {
@@ -106,22 +124,35 @@ class ExerciseAnalyzer(private val exerciseType: ExerciseType) {
         val neckAngle = calculateNeckAngle(pose)
 
         val formIssues = mutableListOf<String>()
+        
+        val SPINE_TOLERANCE = 12f
+        val SHOULDER_TOLERANCE = 12f
+        val NECK_TOLERANCE = 20f
 
-        // Check spine alignment (should be close to vertical)
-        if (abs(spineAngle - 90) > 10) {
-            formIssues.add("Straighten your back")
-        }
+// Check spine alignment (should be close to vertical)
+if (abs(spineAngle - 90) > SPINE_TOLERANCE) {
+    formIssues.add("Straighten your back")
+}
 
-        // Check shoulder alignment (should be level)
-        if (abs(shoulderAngle) > 10) {
-            formIssues.add("Level your shoulders")
-        }
+// Check shoulder alignment (should be level)
+if (abs(shoulderAngle) > SHOULDER_TOLERANCE) {
+    formIssues.add("Level your shoulders")
+}
 
-        // Check neck position (should be aligned with spine)
-        if (abs(neckAngle - spineAngle) > 15) {
-            formIssues.add("Align your neck with your spine")
-        }
+// Check neck position (should be aligned with spine)
+if (abs(neckAngle - spineAngle) > NECK_TOLERANCE) {
+    formIssues.add("Align your neck with your spine")
+}
+// Check head level (eye tilt)
+val leftEye = pose.getPoseLandmark(PoseLandmark.LEFT_EYE)
+val rightEye = pose.getPoseLandmark(PoseLandmark.RIGHT_EYE)
 
+if (leftEye != null && rightEye != null) {
+    val eyeTilt = abs(leftEye.position.y - rightEye.position.y)
+    if (eyeTilt > 15f) {
+        formIssues.add("Keep your head level")
+    }
+}
         val message = if (formIssues.isEmpty()) {
             "Good posture!"
         } else {
@@ -903,17 +934,24 @@ class ExerciseAnalyzer(private val exerciseType: ExerciseType) {
             }
         }
 
-        // Return average confidence, or 0 if no landmarks detected
+
+        // Return average confidence, or fallback if not enough data
         return if (confidenceValues.isEmpty()) {
-            0f
+        0f
         } else {
-            // Take the average of the top 75% confidence values
-            confidenceValues.sortedDescending()
-                .take((confidenceValues.size * 0.75).toInt())
-                .average()
-                .toFloat()
-                .coerceIn(0f, 1f)
-        }
+        val averageConfidence = confidenceValues.sortedDescending()
+        .take((confidenceValues.size * 0.75).toInt())
+        .average()
+        .toFloat()
+        .coerceIn(0f, 1f)
+
+    // Fallback: if average is still low but we have at least 5 key points, assume it's okay-ish
+    if (confidenceValues.size >= 5 && averageConfidence < 0.3f) {
+        0.35f // Fallback confidence to avoid false negatives
+    } else {
+        averageConfidence
+    }
+}
     }
 
     private fun smoothFeedback(feedback: ExerciseFeedback): ExerciseFeedback {
