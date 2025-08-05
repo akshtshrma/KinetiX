@@ -586,20 +586,25 @@ class HomeFragment : Fragment() {
             }
         }
     }
+    private var waterGoalAchieved = false
 
     private fun addWater(liters: Float) {
         currentWater += liters
         saveCurrentProgress()
         updateProgress()
 
-        // Check if goal is reached and animate
         if (currentWater >= waterGoal) {
             view?.findViewById<CardView>(R.id.card_water)?.let { card ->
                 card.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.water_goal_achieved))
                 animateCard(card)
             }
+
+            // Trigger dialog
+            val dialog = GoalAchievedDialog("water")
+            dialog.show(parentFragmentManager, "WaterGoalDialog")
         }
     }
+
 
     private fun animateCard(card: CardView) {
         card.animate()
@@ -739,9 +744,8 @@ class HomeFragment : Fragment() {
             showErrorMessage("Failed to start workout")
         }
     }
-
+    private var workoutGoalAchieved = false
     private fun updateWorkoutCard(workout: Workout?) {
-        // Check if fragment is attached and view is available
         if (!isAdded || view == null) return
 
         try {
@@ -757,7 +761,6 @@ class HomeFragment : Fragment() {
                     workoutContent.visibility = View.VISIBLE
                     noWorkoutView.visibility = View.GONE
 
-                    // Format today's date
                     val today = Calendar.getInstance()
                     val displayDateFormat = SimpleDateFormat("MMM d", Locale.getDefault())
                     val dbDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -766,7 +769,6 @@ class HomeFragment : Fragment() {
 
                     Log.d("WorkoutDebug", "Checking completion status for date: $todayStr")
 
-                    // Update UI elements safely
                     dayView.text = formattedDisplayDate
                     nameView.text = "${workout.date}'s Workout"
 
@@ -775,43 +777,41 @@ class HomeFragment : Fragment() {
                     val estimatedDuration2 = (exerciseCount * 10) + 10
                     previewView.text = "$exerciseCount exercises • ${estimatedDuration1}-${estimatedDuration2} min"
 
-                    // Check completion status with safe context handling
                     workoutRepository.isWorkoutCompletedForDate(
                         date = todayStr,
                         onSuccess = { isCompleted ->
                             Log.d("WorkoutDebug", "Workout completion status for $todayStr: $isCompleted")
 
-                            // Use Handler for UI updates
                             Handler(Looper.getMainLooper()).post {
-                                try {
-                                    // Check if fragment is still attached
-                                    if (!isAdded) return@post
+                                if (!isAdded) return@post
 
-                                    fabStartWorkout?.apply {
-                                        if (isCompleted) {
-                                            Log.d("WorkoutDebug", "Setting FAB to completed state")
-                                            setImageResource(R.drawable.ic_check)
-                                            isEnabled = true
-                                            alpha = 0.5f
-                                            // Remove click listener for completed workouts
-                                            setOnClickListener(null)
-                                        } else {
-                                            Log.d("WorkoutDebug", "Setting FAB to start state")
-                                            setImageResource(R.drawable.ic_play)
-                                            isEnabled = true
-                                            alpha = 1.0f
+                                fabStartWorkout?.apply {
+                                    if (isCompleted) {
+                                        Log.d("WorkoutDebug", "Setting FAB to completed state")
+                                        setImageResource(R.drawable.ic_check)
+                                        isEnabled = true
+                                        alpha = 0.5f
+                                        setOnClickListener(null)
 
-                                            // Set click listener safely
-                                            setOnClickListener { view ->
-                                                if (isAdded) {
-                                                    Log.d("WorkoutDebug", "FAB clicked, navigating to workout")
-                                                    navigateToWorkout(workout)
-                                                }
+                                        // ✅ Show goal dialog once
+                                        if (!workoutGoalAchieved) {
+                                            workoutGoalAchieved = true
+                                            GoalAchievedDialog("workout")
+                                                .show(parentFragmentManager, "goal_achieved_dialog")
+                                        }
+                                    } else {
+                                        Log.d("WorkoutDebug", "Setting FAB to start state")
+                                        setImageResource(R.drawable.ic_play)
+                                        isEnabled = true
+                                        alpha = 1.0f
+
+                                        setOnClickListener {
+                                            if (isAdded) {
+                                                Log.d("WorkoutDebug", "FAB clicked, navigating to workout")
+                                                navigateToWorkout(workout)
                                             }
                                         }
                                     }
-                                } catch (e: Exception) {
-                                    Log.e("WorkoutDebug", "Error updating FAB: ${e.message}")
                                 }
                             }
                         },
@@ -819,24 +819,18 @@ class HomeFragment : Fragment() {
                             Log.e("WorkoutDebug", "Error checking workout status: ${exception.message}")
 
                             Handler(Looper.getMainLooper()).post {
-                                try {
-                                    // Check if fragment is still attached
-                                    if (!isAdded) return@post
+                                if (!isAdded) return@post
 
-                                    fabStartWorkout?.apply {
-                                        setImageResource(R.drawable.ic_play)
-                                        isEnabled = true
-                                        alpha = 1.0f
+                                fabStartWorkout?.apply {
+                                    setImageResource(R.drawable.ic_play)
+                                    isEnabled = true
+                                    alpha = 1.0f
 
-                                        // Set click listener safely
-                                        setOnClickListener { view ->
-                                            if (isAdded) {
-                                                navigateToWorkout(workout)
-                                            }
+                                    setOnClickListener {
+                                        if (isAdded) {
+                                            navigateToWorkout(workout)
                                         }
                                     }
-                                } catch (e: Exception) {
-                                    Log.e("WorkoutDebug", "Error handling error state: ${e.message}")
                                 }
                             }
                         }
@@ -852,6 +846,9 @@ class HomeFragment : Fragment() {
             Log.e("WorkoutDebug", "Error in updateWorkoutCard: ${e.message}")
         }
     }
+
+
+
 
 
     private fun updateMealCard(meals: List<Meal>?) {
@@ -955,6 +952,7 @@ class HomeFragment : Fragment() {
             }
         }
     }
+    private val calorieGoal = 2000f // or your desired goal value
 
     private fun completeMeal(meal: Meal) {
         // Add meal to completed set (store in lowercase for consistency)
@@ -986,7 +984,17 @@ class HomeFragment : Fragment() {
                 .start()
         }
 
+        // Show success toast
         showSuccessMessage("${meal.name} completed! Added ${meal.calories} calories.")
+
+// Trigger goal dialog if calorie goal reached
+        if (currentCalories >= calorieGoal) {
+            val dialog = GoalAchievedDialog("calorie")
+            dialog.show(parentFragmentManager, "CalorieGoalDialog")
+        }
+
+
+
     }
 
 

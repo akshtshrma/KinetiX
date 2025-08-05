@@ -96,6 +96,9 @@ dependencies {
     // MediaPipe
     implementation(libs.mediapipe.tasks)
     //Lotte
-    implementation(libs.lottie)
+    dependencies {
+        implementation("com.airbnb.android:lottie:6.3.0")
+    }
+
 
 }
